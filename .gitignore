@@ -1,0 +1,33 @@
+
+# Terraform working directories
+**/.terraform/*
+
+# Terraform state files
+*.tfstate
+*.tfstate.*
+
+# Terraform crash logs
+crash.log
+crash.*.log
+
+# Terraform variable files
+*.tfvars
+*.tfvars.json
+!terraform.tfvars
+
+# Terraform plan files
+*.tfplan
+tfplan
+
+# Terraform CLI configuration
+.terraformrc
+terraform.rc
+
+# Sensitive environment files
+.env
+.env.*
+
+# Operating system and editor files
+.DS_Store
+.idea/
+.vscode/
