@@ -393,6 +393,42 @@ resource "aws_iam_instance_profile" "private_ec2" {
   role = aws_iam_role.private_ec2.name
 }
 
+resource "aws_iam_role_policy" "s3_access" {
+  name = "${local.name_prefix}-s3-access"
+  role = aws_iam_role.private_ec2.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [
+      {
+        Effect = "Allow"
+
+        Action = [
+          "s3:ListBucket"
+        ]
+
+        Resource = [
+          aws_s3_bucket.assets.arn
+        ]
+      },
+      {
+        Effect = "Allow"
+
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:DeleteObject"
+        ]
+
+        Resource = [
+          "${aws_s3_bucket.assets.arn}/*"
+        ]
+      }
+    ]
+  })
+}
+
 # --------------------------------------------------
 # Application Load Balancer
 # --------------------------------------------------
@@ -455,3 +491,74 @@ resource "aws_lb_listener" "http" {
     Name = "${local.name_prefix}-http-listener"
   }
 }
+
+# --------------------------------------------------
+# S3 Storage
+# --------------------------------------------------
+
+# Generate a random suffix to ensure bucket name uniqueness.
+resource "random_id" "bucket_suffix" {
+  byte_length = 4
+}
+
+# Create an S3 bucket for project assets.
+resource "aws_s3_bucket" "assets" {
+  bucket = "${local.name_prefix}-assets-${random_id.bucket_suffix.hex}"
+
+  tags = {
+    Name = "${local.name_prefix}-assets"
+    Type = "Object Storage"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "assets" {
+  bucket = aws_s3_bucket.assets.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "assets" {
+  bucket = aws_s3_bucket.assets.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "assets" {
+  bucket = aws_s3_bucket.assets.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+# --------------------------------------------------
+# VPC Endpoints
+# --------------------------------------------------
+
+# Gateway endpoint provides private connectivity to S3
+# from resources in the private subnets.
+#
+# S3 traffic uses the endpoint rather than traversing
+# the NAT Gateway, reducing unnecessary NAT data processing charges.
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${var.aws_region}.s3"
+  vpc_endpoint_type = "Gateway"
+
+  route_table_ids = [
+    aws_route_table.private.id
+  ]
+
+  tags = {
+    Name = "${local.name_prefix}-s3-endpoint"
+  }
+}
+
