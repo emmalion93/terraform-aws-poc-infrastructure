@@ -259,6 +259,8 @@ resource "aws_instance" "public" {
 
   associate_public_ip_address = true
 
+  iam_instance_profile = aws_iam_instance_profile.public_ec2.name
+
   metadata_options {
     http_endpoint = "enabled"
     http_tokens   = "required"
@@ -302,6 +304,8 @@ resource "aws_instance" "private" {
 
   associate_public_ip_address = false
 
+  iam_instance_profile = aws_iam_instance_profile.private_ec2.name
+
   metadata_options {
     http_endpoint = "enabled"
     http_tokens   = "required"
@@ -311,4 +315,80 @@ resource "aws_instance" "private" {
     Name = "${local.name_prefix}-private-vm"
     Type = "Private"
   }
+}
+
+# --------------------------------------------------
+# IAM Roles and Permissions
+# --------------------------------------------------
+
+# Public EC2 IAM Role
+# Allows the public EC2 instance to interact with AWS Systems Manager.
+resource "aws_iam_role" "public_ec2" {
+  name = "${local.name_prefix}-public-ec2-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [{
+      Effect = "Allow"
+
+      Principal = {
+        Service = "ec2.amazonaws.com"
+      }
+
+      Action = "sts:AssumeRole"
+    }]
+  })
+
+  tags = {
+    Name = "${local.name_prefix}-public-ec2-role"
+  }
+}
+
+# Attach AWS-managed SSM permissions to the public EC2 role.
+resource "aws_iam_role_policy_attachment" "public_ec2_ssm" {
+  role = aws_iam_role.public_ec2.name
+
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "public_ec2" {
+  name = "${local.name_prefix}-public-ec2-profile"
+  role = aws_iam_role.public_ec2.name
+}
+
+# Private EC2 IAM Role
+# Allows the private EC2 instance to interact with AWS Systems Manager.
+resource "aws_iam_role" "private_ec2" {
+  name = "${local.name_prefix}-private-ec2-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [{
+      Effect = "Allow"
+
+      Principal = {
+        Service = "ec2.amazonaws.com"
+      }
+
+      Action = "sts:AssumeRole"
+    }]
+  })
+
+  tags = {
+    Name = "${local.name_prefix}-private-ec2-role"
+  }
+}
+
+# Attach AWS-managed SSM permissions to the private EC2 role.
+resource "aws_iam_role_policy_attachment" "private_ec2_ssm" {
+  role = aws_iam_role.private_ec2.name
+
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "private_ec2" {
+  name = "${local.name_prefix}-private-ec2-profile"
+  role = aws_iam_role.private_ec2.name
 }
