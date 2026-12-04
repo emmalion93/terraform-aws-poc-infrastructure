@@ -46,6 +46,12 @@ variable "private_subnet_cidrs" {
   type        = list(string)
 }
 
+variable "aws_availability_zones" {
+  description = "AWS availability zones in which to deploy the infrastructure"
+  type        = list(string)
+  default     = ["us-east-2a", "us-east-2b"]
+}
+
 # --------------------------------------------------
 # EC2 Configuration
 # --------------------------------------------------
@@ -54,4 +60,14 @@ variable "instance_type" {
   description = "EC2 instance type for both virtual machines"
   type        = string
   default     = "t3.micro"
+}
+
+variable "ami_id" {
+  description = "AMI ID used for EC2 instances"
+  type        = string
+
+  validation {
+    condition     = can(regex("^ami-[0-9a-f]{8,17}$", var.ami_id))
+    error_message = "The AMI ID must be a validly formatted AWS AMI identifier."
+  }
 }

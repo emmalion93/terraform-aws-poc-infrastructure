@@ -29,8 +29,11 @@ private_subnet_cidrs = [
   "10.0.12.0/24"
 ]
 
+aws_availability_zones = ["us-east-2a", "us-east-2b"]
+
 # --------------------------------------------------
 # EC2 Configuration
 # --------------------------------------------------
 
 instance_type = "t3.micro"
+ami_id        = "ami-0123456789abcdef0"

@@ -3,25 +3,7 @@
 # Data Sources and Local Variables
 # --------------------------------------------------
 
-data "aws_availability_zones" "available" {
-  state = "available"
-}
-
-# Retrieve the latest Amazon Linux 2023 AMI for the selected region.
-# This avoids hardcoding AMI IDs, which differ between regions.
-data "aws_ssm_parameter" "ami" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
-}
-
 locals {
-  az_count = length(var.public_subnet_cidrs)
-
-  aws_availability_zones = slice(
-    data.aws_availability_zones.available.names,
-    0,
-    local.az_count
-  )
-
   name_prefix = "${var.project_name}-${var.environment}"
 }
 
@@ -43,6 +25,24 @@ resource "aws_vpc" "main" {
 
       error_message = "The number of public and private subnet CIDRs must match."
     }
+
+    precondition {
+      condition = (
+        length(var.aws_availability_zones) ==
+        length(var.public_subnet_cidrs)
+      )
+
+      error_message = "The number of Availability Zones must match the number of public and private subnets."
+    }
+
+    precondition {
+      condition = alltrue([
+        for az in var.aws_availability_zones :
+        startswith(az, var.aws_region)
+      ])
+
+      error_message = "All configured Availability Zones must belong to the selected AWS region."
+    }
   }
 
   tags = {
@@ -61,11 +61,11 @@ resource "aws_internet_gateway" "igw" {
 # Public instances receive public IP addresses automatically.
 # Internet access is provided through the Internet Gateway.
 resource "aws_subnet" "public" {
-  count = length(local.aws_availability_zones)
+  count = length(var.aws_availability_zones)
 
   vpc_id                  = aws_vpc.main.id
   cidr_block              = var.public_subnet_cidrs[count.index]
-  availability_zone       = local.aws_availability_zones[count.index]
+  availability_zone       = var.aws_availability_zones[count.index]
   map_public_ip_on_launch = true
 
   tags = {
@@ -77,11 +77,11 @@ resource "aws_subnet" "public" {
 # Private instances do not receive public IP addresses.
 # Outbound internet access is provided through the NAT Gateway.
 resource "aws_subnet" "private" {
-  count = length(local.aws_availability_zones)
+  count = length(var.aws_availability_zones)
 
   vpc_id            = aws_vpc.main.id
   cidr_block        = var.private_subnet_cidrs[count.index]
-  availability_zone = local.aws_availability_zones[count.index]
+  availability_zone = var.aws_availability_zones[count.index]
 
   tags = {
     Name = "${local.name_prefix}-private-${count.index + 1}"
@@ -103,7 +103,7 @@ resource "aws_route_table" "public" {
 }
 
 resource "aws_route_table_association" "public" {
-  count = length(local.aws_availability_zones)
+  count = length(var.aws_availability_zones)
 
   subnet_id      = aws_subnet.public[count.index].id
   route_table_id = aws_route_table.public.id
@@ -147,7 +147,7 @@ resource "aws_route_table" "private" {
 }
 
 resource "aws_route_table_association" "private" {
-  count = length(local.aws_availability_zones)
+  count = length(var.aws_availability_zones)
 
   subnet_id      = aws_subnet.private[count.index].id
   route_table_id = aws_route_table.private.id
@@ -252,7 +252,7 @@ resource "aws_security_group" "private_ec2" {
 # --------------------------------------------------
 
 resource "aws_instance" "public" {
-  ami                    = data.aws_ssm_parameter.ami.value
+  ami                    = var.ami_id
   instance_type          = var.instance_type
   subnet_id              = aws_subnet.public[0].id
   vpc_security_group_ids = [aws_security_group.public_ec2.id]
@@ -297,7 +297,7 @@ resource "aws_instance" "public" {
 }
 
 resource "aws_instance" "private" {
-  ami                    = data.aws_ssm_parameter.ami.value
+  ami                    = var.ami_id
   instance_type          = var.instance_type
   subnet_id              = aws_subnet.private[0].id
   vpc_security_group_ids = [aws_security_group.private_ec2.id]
