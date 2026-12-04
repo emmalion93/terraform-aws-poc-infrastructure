@@ -54,3 +54,13 @@ variable "private_subnet_cidrs" {
     error_message = "At least two private subnet CIDRs must be provided, and the number of private and public subnet CIDRs must match."
   }
 }
+
+# --------------------------------------------------
+# EC2 Configuration
+# --------------------------------------------------
+
+variable "instance_type" {
+  description = "EC2 instance type used for both virtual machines"
+  type        = string
+  default     = "t3.micro"
+}

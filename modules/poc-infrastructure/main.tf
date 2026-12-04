@@ -7,6 +7,12 @@ data "aws_availability_zones" "available" {
   state = "available"
 }
 
+# Retrieve the latest Amazon Linux 2023 AMI for the selected region.
+# This avoids hardcoding AMI IDs, which differ between regions.
+data "aws_ssm_parameter" "ami" {
+  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+}
+
 locals {
   az_count = length(var.public_subnet_cidrs)
 
@@ -145,4 +151,164 @@ resource "aws_route_table_association" "private" {
 
   subnet_id      = aws_subnet.private[count.index].id
   route_table_id = aws_route_table.private.id
+}
+
+# --------------------------------------------------
+# Security Groups
+# --------------------------------------------------
+
+# ALB security group
+# Allows HTTP traffic from the internet.
+resource "aws_security_group" "alb" {
+  name        = "${local.name_prefix}-alb-sg"
+  description = "Allow HTTP traffic to the load balancer"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description = "HTTP from internet"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${local.name_prefix}-alb-sg"
+  }
+}
+
+# Public EC2 security group
+# Application traffic is permitted only from the ALB.
+resource "aws_security_group" "public_ec2" {
+  name        = "${local.name_prefix}-public-ec2-sg"
+  description = "Allow HTTP traffic from the Application Load Balancer"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description     = "HTTP from ALB"
+    from_port       = 80
+    to_port         = 80
+    protocol        = "tcp"
+    security_groups = [aws_security_group.alb.id]
+  }
+
+  # Allow outbound traffic for operating system updates,
+  # AWS Systems Manager communication and application dependencies.
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${local.name_prefix}-public-ec2-sg"
+  }
+}
+
+# Private EC2 security group
+# Allows application traffic from the public EC2 instance
+# over the VPC's private network.
+# Access is restricted to instances associated with the
+# public EC2 security group.
+# This represents the intended public-to-private application
+# communication shown in the architecture diagram.resource "aws_security_group" "private_ec2" {
+resource "aws_security_group" "private_ec2" {
+  name        = "${local.name_prefix}-private-ec2-sg"
+  description = "Allow application traffic from public EC2"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description     = "Allow application traffic from the public EC2 instance"
+    from_port       = 80
+    to_port         = 80
+    protocol        = "tcp"
+    security_groups = [aws_security_group.public_ec2.id]
+  }
+
+  # Allow outbound traffic for operating system updates,
+  # AWS Systems Manager communication and application dependencies.
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${local.name_prefix}-private-ec2-sg"
+  }
+}
+
+# --------------------------------------------------
+# EC2 Instances
+# --------------------------------------------------
+
+resource "aws_instance" "public" {
+  ami                    = data.aws_ssm_parameter.ami.value
+  instance_type          = var.instance_type
+  subnet_id              = aws_subnet.public[0].id
+  vpc_security_group_ids = [aws_security_group.public_ec2.id]
+
+  associate_public_ip_address = true
+
+  metadata_options {
+    http_endpoint = "enabled"
+    http_tokens   = "required"
+  }
+
+  # Install Nginx to provide a basic HTTP endpoint.
+  # This allows the Application Load Balancer to forward
+  # traffic to the public EC2 instance for connectivity testing.
+  user_data = <<-EOF
+    #!/bin/bash
+
+    dnf install -y nginx
+
+    systemctl enable nginx
+    systemctl start nginx
+
+    cat > /usr/share/nginx/html/index.html <<'HTML'
+    <html>
+      <head>
+        <title>AWS POC Environment</title>
+      </head>
+      <body>
+        <h1>AWS POC Environment</h1>
+        <p>Public EC2 instance is running successfully.</p>
+      </body>
+    </html>
+    HTML
+  EOF
+
+  tags = {
+    Name = "${local.name_prefix}-public-vm"
+    Type = "Public"
+  }
+}
+
+resource "aws_instance" "private" {
+  ami                    = data.aws_ssm_parameter.ami.value
+  instance_type          = var.instance_type
+  subnet_id              = aws_subnet.private[0].id
+  vpc_security_group_ids = [aws_security_group.private_ec2.id]
+
+  associate_public_ip_address = false
+
+  metadata_options {
+    http_endpoint = "enabled"
+    http_tokens   = "required"
+  }
+
+  tags = {
+    Name = "${local.name_prefix}-private-vm"
+    Type = "Private"
+  }
 }
